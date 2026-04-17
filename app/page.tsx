@@ -37,6 +37,15 @@ export default function AdminPage() {
   const [saving, setSaving]     = useState(false)
   const [toast, setToast]       = useState('')
 
+  // ===== Add Machine Modal states =====
+  const [addModal, setAddModal]           = useState(false)
+  const [addName, setAddName]             = useState('')
+  const [addMachineId, setAddMachineId]   = useState('')
+  const [addPcName, setAddPcName]         = useState('')
+  const [addPlan, setAddPlan]             = useState('standard')
+  const [addExpire, setAddExpire]         = useState('')
+  const [addSaving, setAddSaving]         = useState(false)
+
   const showToast = (msg: string) => { setToast(msg); setTimeout(()=>setToast(''),3000) }
 
   const fetchLicenses = useCallback(async () => {
@@ -78,6 +87,74 @@ export default function AdminPage() {
     if(!confirm(`ลบ ${lic.customer_name}?`)) return
     await fetch(`${SUPABASE_URL}/rest/v1/licenses?id=eq.${lic.id}`,{method:'DELETE',headers})
     showToast('🗑️ ลบแล้ว'); fetchLicenses()
+  }
+
+  // ===== Add new machine handler =====
+  const resetAddForm = () => {
+    setAddName('')
+    setAddMachineId('')
+    setAddPcName('')
+    setAddPlan('standard')
+    setAddExpire('')
+  }
+
+  const closeAddModal = () => {
+    if (addSaving) return
+    resetAddForm()
+    setAddModal(false)
+  }
+
+  const saveNewLicense = async () => {
+    const cleanId = addMachineId.trim()
+    const cleanName = addName.trim()
+
+    if (!cleanName) { showToast('❌ กรุณากรอกชื่อลูกค้า'); return }
+    if (!cleanId)   { showToast('❌ กรุณากรอก Machine ID'); return }
+
+    setAddSaving(true)
+    try {
+      // Duplicate check
+      const checkRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/licenses?machine_id=eq.${encodeURIComponent(cleanId)}&select=id,customer_name`,
+        { headers }
+      )
+      const existing = await checkRes.json()
+      if (Array.isArray(existing) && existing.length > 0) {
+        setAddSaving(false)
+        showToast(`❌ Machine ID นี้มีอยู่แล้ว (${existing[0].customer_name||'ไม่ระบุชื่อ'})`)
+        return
+      }
+
+      // Insert
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/licenses`, {
+        method: 'POST',
+        headers: { ...headers, 'Prefer': 'return=minimal' },
+        body: JSON.stringify({
+          machine_id: cleanId,
+          customer_name: cleanName,
+          pc_name: addPcName.trim() || null,
+          plan: addPlan,
+          is_active: true,
+          expire_date: addExpire ? dateToBEString(addExpire) : null,
+        })
+      })
+
+      if (!res.ok) {
+        const errText = await res.text()
+        setAddSaving(false)
+        showToast('❌ บันทึกไม่สำเร็จ: ' + errText.substring(0,80))
+        return
+      }
+
+      resetAddForm()
+      setAddModal(false)
+      setAddSaving(false)
+      showToast('✅ เพิ่มเครื่องสำเร็จ')
+      fetchLicenses()
+    } catch (e: any) {
+      setAddSaving(false)
+      showToast('❌ เกิดข้อผิดพลาด: ' + e.message)
+    }
   }
 
   const pendingCount = licenses.filter(l=>!l.is_active||l.plan==='pending').length
@@ -137,7 +214,8 @@ export default function AdminPage() {
           <button onClick={()=>setFilter('pending')} style={filterBtnStyle(filter==='pending')}>{`รออนุมัติ${pendingCount>0?` (${pendingCount})`:''}`}</button>
           <button onClick={()=>setFilter('active')} style={filterBtnStyle(filter==='active')}>ใช้งานอยู่</button>
           <button onClick={()=>setFilter('expired')} style={filterBtnStyle(filter==='expired')}>หมดอายุ</button>
-          <button onClick={fetchLicenses} style={{marginLeft:'auto',padding:'7px 16px',borderRadius:8,border:'1px solid #e5e7eb',background:'#fff',color:'#6b7280',cursor:'pointer',fontSize:13}}>↻ รีเฟรช</button>
+          <button onClick={()=>setAddModal(true)} style={{marginLeft:'auto',padding:'7px 16px',borderRadius:8,border:'1px solid #4f46e5',background:'#4f46e5',color:'#fff',cursor:'pointer',fontSize:13,fontWeight:600}}>+ เพิ่มเครื่อง</button>
+          <button onClick={fetchLicenses} style={{padding:'7px 16px',borderRadius:8,border:'1px solid #e5e7eb',background:'#fff',color:'#6b7280',cursor:'pointer',fontSize:13}}>↻ รีเฟรช</button>
         </div>
 
         {/* Table */}
@@ -180,7 +258,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* Modal */}
+      {/* Edit / Approve Modal */}
       {modal && (
         <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.25)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:100}} onClick={()=>setModal(null)}>
           <div style={{background:'#fff',borderRadius:16,padding:32,width:480,maxWidth:'90vw',boxShadow:'0 20px 60px rgba(0,0,0,0.12)'}} onClick={e=>e.stopPropagation()}>
@@ -211,6 +289,52 @@ export default function AdminPage() {
             <div style={{display:'flex',gap:10,marginTop:24,justifyContent:'flex-end'}}>
               <button onClick={()=>setModal(null)} style={{padding:'10px 22px',borderRadius:8,border:'1px solid #e5e7eb',background:'#fff',color:'#6b7280',cursor:'pointer',fontSize:14,fontWeight:600}}>ยกเลิก</button>
               <button onClick={saveApprove} disabled={saving} style={{padding:'10px 22px',borderRadius:8,border:'none',background:'#4f46e5',color:'#fff',cursor:'pointer',fontSize:14,fontWeight:600}}>{saving?'กำลังบันทึก...':'บันทึก & อนุมัติ'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Machine Modal */}
+      {addModal && (
+        <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.25)',display:'flex',alignItems:'center',justifyContent:'center',zIndex:100}} onClick={closeAddModal}>
+          <div style={{background:'#fff',borderRadius:16,padding:32,width:480,maxWidth:'90vw',boxShadow:'0 20px 60px rgba(0,0,0,0.12)'}} onClick={e=>e.stopPropagation()}>
+            <div style={{fontSize:18,fontWeight:700,marginBottom:8,color:'#111827'}}>➕ เพิ่มเครื่องใหม่</div>
+            <div style={{fontSize:13,color:'#6b7280',marginBottom:24}}>ลงทะเบียน License สำหรับเครื่องลูกค้าใหม่</div>
+
+            <div style={{marginBottom:16}}>
+              <label style={{display:'block',fontSize:12,color:'#374151',marginBottom:6,fontWeight:500}}>ชื่อลูกค้า / บริษัท <span style={{color:'#dc2626'}}>*</span></label>
+              <input style={inp} value={addName} onChange={e=>setAddName(e.target.value)} placeholder="เช่น บริษัท ABC จำกัด" disabled={addSaving} />
+            </div>
+
+            <div style={{marginBottom:16}}>
+              <label style={{display:'block',fontSize:12,color:'#374151',marginBottom:6,fontWeight:500}}>Machine ID <span style={{color:'#dc2626'}}>*</span></label>
+              <input style={{...inp,fontFamily:"'IBM Plex Mono',monospace",fontSize:12}} value={addMachineId} onChange={e=>setAddMachineId(e.target.value)} placeholder="เช่น 99d1cb80a84f1b7fed3a72a471642e40" disabled={addSaving} />
+              <div style={{fontSize:11,color:'#6b7280',marginTop:6}}>ดู Machine ID ได้จากหน้า popup ของ agent บนเครื่องลูกค้า</div>
+            </div>
+
+            <div style={{marginBottom:16}}>
+              <label style={{display:'block',fontSize:12,color:'#374151',marginBottom:6,fontWeight:500}}>PC Name <span style={{color:'#9ca3af',fontWeight:400}}>(ไม่บังคับ)</span></label>
+              <input style={inp} value={addPcName} onChange={e=>setAddPcName(e.target.value)} placeholder="เช่น DESKTOP-ABC123" disabled={addSaving} />
+            </div>
+
+            <div style={{marginBottom:16}}>
+              <label style={{display:'block',fontSize:12,color:'#374151',marginBottom:6,fontWeight:500}}>แผนการใช้งาน</label>
+              <select style={{...inp,cursor:'pointer'}} value={addPlan} onChange={e=>setAddPlan(e.target.value)} disabled={addSaving}>
+                <option value="standard">Standard</option>
+                <option value="professional">Professional</option>
+                <option value="enterprise">Enterprise</option>
+              </select>
+            </div>
+
+            <div style={{marginBottom:8}}>
+              <label style={{display:'block',fontSize:12,color:'#374151',marginBottom:6,fontWeight:500}}>วันหมดอายุ <span style={{color:'#9ca3af',fontWeight:400}}>(ว่าง = ไม่มีวันหมดอายุ)</span></label>
+              <input style={inp} type="date" value={addExpire} onChange={e=>setAddExpire(e.target.value)} disabled={addSaving} />
+              {addExpire && <div style={{fontSize:11,color:'#6b7280',marginTop:6}}>พ.ศ.: {dateToBEString(addExpire)}</div>}
+            </div>
+
+            <div style={{display:'flex',gap:10,marginTop:24,justifyContent:'flex-end'}}>
+              <button onClick={closeAddModal} disabled={addSaving} style={{padding:'10px 22px',borderRadius:8,border:'1px solid #e5e7eb',background:'#fff',color:'#6b7280',cursor:'pointer',fontSize:14,fontWeight:600}}>ยกเลิก</button>
+              <button onClick={saveNewLicense} disabled={addSaving} style={{padding:'10px 22px',borderRadius:8,border:'none',background:'#4f46e5',color:'#fff',cursor:addSaving?'not-allowed':'pointer',fontSize:14,fontWeight:600,opacity:addSaving?0.6:1}}>{addSaving?'กำลังบันทึก...':'บันทึก'}</button>
             </div>
           </div>
         </div>
