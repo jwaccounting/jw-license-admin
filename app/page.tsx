@@ -16,6 +16,13 @@ function dateToBEString(dateInput: string): string {
   const [y,m,d] = dateInput.split('-')
   return `${d}/${m}/${parseInt(y)+543}`
 }
+// Convert HTML date input (CE YYYY-MM-DD) to BE-year YYYY-MM-DD for DATE column storage
+// Matches the format of existing rows (e.g. "2570-04-17")
+function dateToBEIso(dateInput: string): string {
+  if (!dateInput) return ''
+  const [y,m,d] = dateInput.split('-')
+  return `${parseInt(y)+543}-${m}-${d}`
+}
 function statusBadge(lic: License) {
   if (!lic.is_active || lic.plan==='pending') return { label:'รอ Approve', color:'#b45309', bg:'#fef3c7', border:'#fcd34d' }
   if (!lic.expire_date) return { label:'Active ∞', color:'#065f46', bg:'#d1fae5', border:'#6ee7b7' }
@@ -41,7 +48,6 @@ export default function AdminPage() {
   const [addModal, setAddModal]           = useState(false)
   const [addName, setAddName]             = useState('')
   const [addMachineId, setAddMachineId]   = useState('')
-  const [addPcName, setAddPcName]         = useState('')
   const [addPlan, setAddPlan]             = useState('standard')
   const [addExpire, setAddExpire]         = useState('')
   const [addSaving, setAddSaving]         = useState(false)
@@ -70,7 +76,7 @@ export default function AdminPage() {
     if(!modal) return; setSaving(true)
     await fetch(`${SUPABASE_URL}/rest/v1/licenses?id=eq.${modal.id}`,{
       method:'PATCH', headers:{...headers,'Prefer':'return=minimal'},
-      body: JSON.stringify({ customer_name:editName, plan:editPlan, is_active:true, expire_date:editExpire?dateToBEString(editExpire):null })
+      body: JSON.stringify({ customer_name:editName, plan:editPlan, is_active:true, expire_date:editExpire?dateToBEIso(editExpire):null })
     })
     setSaving(false); setModal(null); showToast('✅ อนุมัติสำเร็จ'); fetchLicenses()
   }
@@ -93,7 +99,6 @@ export default function AdminPage() {
   const resetAddForm = () => {
     setAddName('')
     setAddMachineId('')
-    setAddPcName('')
     setAddPlan('standard')
     setAddExpire('')
   }
@@ -125,17 +130,16 @@ export default function AdminPage() {
         return
       }
 
-      // Insert
+      // Insert — expire_date column is DATE type, must be YYYY-MM-DD format
       const res = await fetch(`${SUPABASE_URL}/rest/v1/licenses`, {
         method: 'POST',
         headers: { ...headers, 'Prefer': 'return=minimal' },
         body: JSON.stringify({
           machine_id: cleanId,
           customer_name: cleanName,
-          pc_name: addPcName.trim() || null,
           plan: addPlan,
           is_active: true,
-          expire_date: addExpire ? dateToBEString(addExpire) : null,
+          expire_date: addExpire ? dateToBEIso(addExpire) : null,
         })
       })
 
@@ -309,12 +313,7 @@ export default function AdminPage() {
             <div style={{marginBottom:16}}>
               <label style={{display:'block',fontSize:12,color:'#374151',marginBottom:6,fontWeight:500}}>Machine ID <span style={{color:'#dc2626'}}>*</span></label>
               <input style={{...inp,fontFamily:"'IBM Plex Mono',monospace",fontSize:12}} value={addMachineId} onChange={e=>setAddMachineId(e.target.value)} placeholder="เช่น 99d1cb80a84f1b7fed3a72a471642e40" disabled={addSaving} />
-              <div style={{fontSize:11,color:'#6b7280',marginTop:6}}>ดู Machine ID ได้จากหน้า popup ของ agent บนเครื่องลูกค้า</div>
-            </div>
-
-            <div style={{marginBottom:16}}>
-              <label style={{display:'block',fontSize:12,color:'#374151',marginBottom:6,fontWeight:500}}>PC Name <span style={{color:'#9ca3af',fontWeight:400}}>(ไม่บังคับ)</span></label>
-              <input style={inp} value={addPcName} onChange={e=>setAddPcName(e.target.value)} placeholder="เช่น DESKTOP-ABC123" disabled={addSaving} />
+              <div style={{fontSize:11,color:'#6b7280',marginTop:6}}>💡 บนเครื่องลูกค้า: คลิก popup agent → กด Ctrl+C → paste ที่นี่ได้เลย</div>
             </div>
 
             <div style={{marginBottom:16}}>
